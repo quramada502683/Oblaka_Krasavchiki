@@ -48,6 +48,7 @@ jobs:
         with:
           context: ./Lab0
           file: ./Lab2/Dockerfile.good
+          build-args: NODE_BASE=node:22.0.0-bookworm@sha256:cbd62dc7ba7e50d01520f2c0a8d9853ec872187fa806ed61d0f87081c220386d
           platforms: linux/amd64
           tags: ${{ env.IMAGE }}
           load: true
@@ -58,3 +59,30 @@ jobs:
         run: |
           echo "$IMAGE"
           docker image inspect "$IMAGE" --format 'ImageID={{.Id}} User={{.Config.User}}'
+
+      - name: Trivy - count HIGH and CRITICAL
+        id: scan
+        env:
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          report="$RUNNER_TEMP/kadr-scan"
+          mkdir -p "$report"
+          docker save -o "$report/image.tar" "$IMAGE"
+          trivy() { docker run --rm -v "$report:/scan" "$TRIVY" "$@"; }
+          trivy image --input /scan/image.tar --scanners vuln --timeout 15m \
+            --severity HIGH,CRITICAL --format json --output /scan/trivy.json
+
+          jq -r '[.Results[]?.Vulnerabilities[]?] |
+            "HIGH=\(map(select(.Severity == "HIGH")) | length) CRITICAL=\(map(select(.Severity == "CRITICAL")) | length)"' \
+            "$report/trivy.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          trivy convert --severity CRITICAL --exit-code 1 \
+            --format json --output /dev/null /scan/trivy.json
+
+      - name: Save Trivy report
+        if: ${{ !cancelled() && steps.scan.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: trivy-${{ github.sha }}
+          path: ${{ runner.temp }}/kadr-scan/trivy.json
+          if-no-files-found: warn
