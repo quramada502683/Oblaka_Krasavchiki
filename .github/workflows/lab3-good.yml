@@ -48,7 +48,6 @@ jobs:
         with:
           context: ./Lab0
           file: ./Lab2/Dockerfile.good
-          build-args: NODE_BASE=node:22.0.0-bookworm@sha256:cbd62dc7ba7e50d01520f2c0a8d9853ec872187fa806ed61d0f87081c220386d
           platforms: linux/amd64
           tags: ${{ env.IMAGE }}
           load: true
